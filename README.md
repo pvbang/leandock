@@ -264,9 +264,12 @@ leandock analyze --format json > analyze.json
     "services": [],
     "warnings": []
   },
-  "host_preview": {}
+  "host_preview": {},
+  "errors": []
 }
 ```
+
+Service rows never include command lines or environment values, which can hold credentials: `tunes_command` says whether LeanDock tunes the command, and `extra_env_keys` lists only the names of injected variables. `errors` lists anything that could not be collected, such as the host tuning preview.
 
 You can also preview the full `up` pipeline (including Linux kernel `zram`/`KSM` eligibility) with:
 
@@ -512,9 +515,12 @@ leandock status --format json > status.json
     "ksm_active": false,
     "ksm_pages_sharing": 0,
     "ksm_saved_mb": 0.0
-  }
+  },
+  "errors": []
 }
 ```
+
+A numeric field is `null` if the runtime's text could not be parsed. If the container runtime cannot be queried, `containers` is empty and `errors` says why (the default text output shows an empty table).
 
 Displays per-container state, CPU %, RAM usage, Wake-on-Request state (`Always-On`, `Active`, or `Sleeping (0 MB)`), plus live Linux `zram` compression ratio and `KSM` deduplicated RAM.
 

@@ -612,16 +612,39 @@ pub fn format_analyze_json_report(
     plan: &OptimizationPlan,
     host_preview: Option<&HostTuningReport>,
 ) -> crate::error::Result<String> {
+    format_analyze_json_report_with_errors(profile, plan, host_preview, Vec::new())
+}
+
+/// JSON output for `leandock analyze`, listing anything that could not be collected (for example a
+/// failed host-tuning preview) in `errors`, so callers can tell a missing section from an empty one.
+pub fn format_analyze_json_report_with_errors(
+    profile: &HostProfile,
+    plan: &OptimizationPlan,
+    host_preview: Option<&HostTuningReport>,
+    errors: Vec<String>,
+) -> crate::error::Result<String> {
     let mut plan_value = serde_json::to_value(plan)?;
 
-    // Do not expose database command arguments or credentials.
+    // Do not expose database command arguments or credentials: command lines (`--requirepass ...`)
+    // and injected environment values (`POSTGRES_PASSWORD=...`) are replaced by a flag and key names.
     if let Some(services) = plan_value
         .get_mut("services")
         .and_then(serde_json::Value::as_array_mut)
     {
         for service in services {
             if let Some(object) = service.as_object_mut() {
-                object.remove("tuned_command");
+                let tunes_command = object
+                    .remove("tuned_command")
+                    .is_some_and(|cmd| !cmd.is_null());
+                object.insert("tunes_command".to_string(), tunes_command.into());
+
+                let env_keys: Vec<serde_json::Value> = match object.remove("extra_env") {
+                    Some(serde_json::Value::Object(env)) => {
+                        env.into_iter().map(|(key, _)| key.into()).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                object.insert("extra_env_keys".to_string(), env_keys.into());
             }
         }
     }
@@ -633,6 +656,7 @@ pub fn format_analyze_json_report(
         "host_preview".to_string(),
         serde_json::to_value(host_preview)?,
     );
+    report.insert("errors".to_string(), serde_json::to_value(errors)?);
 
     Ok(serde_json::to_string_pretty(&serde_json::Value::Object(
         report,
@@ -692,6 +716,17 @@ pub fn format_status_json_report(
     containers: &[LiveContainerStat],
     kernel_stats: &KernelMemoryStats,
 ) -> crate::error::Result<String> {
+    format_status_json_report_with_errors(containers, kernel_stats, Vec::new())
+}
+
+/// JSON output for `leandock status`, listing anything that could not be collected (for example the
+/// container runtime query failing) in `errors`, so an empty `containers` list is not mistaken for
+/// "no containers".
+pub fn format_status_json_report_with_errors(
+    containers: &[LiveContainerStat],
+    kernel_stats: &KernelMemoryStats,
+    errors: Vec<String>,
+) -> crate::error::Result<String> {
     let mut container_values = serde_json::to_value(containers)?;
 
     if let Some(items) = container_values.as_array_mut() {
@@ -729,6 +764,7 @@ pub fn format_status_json_report(
         "kernel_memory".to_string(),
         serde_json::to_value(kernel_stats)?,
     );
+    report.insert("errors".to_string(), serde_json::to_value(errors)?);
 
     Ok(serde_json::to_string_pretty(&serde_json::Value::Object(
         report,
